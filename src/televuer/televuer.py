@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 class TeleVuer:
-    def __init__(self, binocular: bool, use_hand_tracking: bool, img_shape, img_shm_name, cert_file=None, key_file=None, ngrok=False, webrtc=False):
+    def __init__(self, binocular: bool, use_hand_tracking: bool, img_shape, img_shm_name, cert_file=None, key_file=None, ngrok=False, webrtc=False, low_bandwidth=False):
         """
         TeleVuer class for OpenXR-based XR teleoperate applications.
         This class handles the communication with the Vuer server and manages the shared memory for image and pose data.
@@ -21,9 +21,11 @@ class TeleVuer:
         :param cert_file: str, path to the SSL certificate file.
         :param key_file: str, path to the SSL key file.
         :param ngrok: bool, whether to use ngrok for tunneling.
+        :param low_bandwidth: bool, whether to enable low bandwidth mode (minimal video streaming for tracking-only use).
         """
         self.binocular = binocular
         self.use_hand_tracking = use_hand_tracking
+        self.low_bandwidth = low_bandwidth
         self.img_height = img_shape[0]
         if self.binocular:
             self.img_width  = img_shape[1] // 2
@@ -215,31 +217,47 @@ class TeleVuer:
 
         while True:
             display_image = cv2.cvtColor(self.img_array, cv2.COLOR_BGR2RGB)
+            
+            # Low bandwidth mode: minimal video streaming for tracking-only use
+            if self.low_bandwidth:
+                # Drastically reduce resolution (1/4 size)
+                small_h = self.img_height // 4
+                small_w = self.img_width // 4
+                left_img = cv2.resize(display_image[:, :self.img_width], (small_w, small_h), interpolation=cv2.INTER_LINEAR)
+                right_img = cv2.resize(display_image[:, self.img_width:], (small_w, small_h), interpolation=cv2.INTER_LINEAR)
+                quality = 20  # Very low quality
+                sleep_time = 0.5  # 2 FPS
+            else:
+                left_img = display_image[:, :self.img_width]
+                right_img = display_image[:, self.img_width:]
+                quality = 100
+                sleep_time = 0.016 * 2  # ~30 FPS
+            
             # aspect_ratio = self.img_width / self.img_height
             session.upsert(
                 [
                     ImageBackground(
-                        display_image[:, :self.img_width],
+                        left_img,
                         aspect=1.778,
                         height=1,
                         distanceToCamera=1,
                         # The underlying rendering engine supported a layer binary bitmask for both objects and the camera. 
                         # Below we set the two image planes, left and right, to layers=1 and layers=2. 
-                        # Note that these two masks are associated with left eye’s camera and the right eye’s camera.
+                        # Note that these two masks are associated with left eye's camera and the right eye's camera.
                         layers=1,
                         format="jpeg",
-                        quality=100,
+                        quality=quality,
                         key="background-left",
                         interpolate=True,
                     ),
                     ImageBackground(
-                        display_image[:, self.img_width:],
+                        right_img,
                         aspect=1.778,
                         height=1,
                         distanceToCamera=1,
                         layers=2,
                         format="jpeg",
-                        quality=100,
+                        quality=quality,
                         key="background-right",
                         interpolate=True,
                     ),
@@ -247,7 +265,7 @@ class TeleVuer:
                 to="bgChildren",
             )
             # 'jpeg' encoding should give you about 30fps with a 16ms wait in-between.
-            await asyncio.sleep(0.016 * 2)
+            await asyncio.sleep(sleep_time)
 
     async def main_image_monocular(self, session, fps=60):
         if self.use_hand_tracking:
@@ -273,6 +291,19 @@ class TeleVuer:
 
         while True:
             display_image = cv2.cvtColor(self.img_array, cv2.COLOR_BGR2RGB)
+            
+            # Low bandwidth mode: minimal video streaming for tracking-only use
+            if self.low_bandwidth:
+                # Drastically reduce resolution (1/4 size)
+                small_h = self.img_height // 4
+                small_w = self.img_width // 4
+                display_image = cv2.resize(display_image, (small_w, small_h), interpolation=cv2.INTER_LINEAR)
+                quality = 20  # Very low quality
+                sleep_time = 0.5  # 2 FPS
+            else:
+                quality = 50
+                sleep_time = 0.016  # ~60 FPS
+            
             # aspect_ratio = self.img_width / self.img_height
             session.upsert(
                 [
@@ -282,14 +313,14 @@ class TeleVuer:
                         height=1,
                         distanceToCamera=1,
                         format="jpeg",
-                        quality=50,
+                        quality=quality,
                         key="background-mono",
                         interpolate=True,
                     ),
                 ],
                 to="bgChildren",
             )
-            await asyncio.sleep(0.016)
+            await asyncio.sleep(sleep_time)
 
     async def main_image_webrtc(self, session, fps=60):
         if self.use_hand_tracking:
