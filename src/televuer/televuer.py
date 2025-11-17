@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 class TeleVuer:
-    def __init__(self, binocular: bool, use_hand_tracking: bool, img_shape, img_shm_name, cert_file=None, key_file=None, ngrok=False, webrtc=False):
+    def __init__(self, binocular: bool, use_hand_tracking: bool, img_shape, img_shm_name, cert_file=None, key_file=None, ngrok=False, webrtc=False, display_scale: float = 1.0):
         """
         TeleVuer class for OpenXR-based XR teleoperate applications.
         This class handles the communication with the Vuer server and manages the shared memory for image and pose data.
@@ -29,6 +29,7 @@ class TeleVuer:
             self.img_width  = img_shape[1] // 2
         else:
             self.img_width  = img_shape[1]
+        self.display_scale = max(0.1, float(display_scale))
         
         current_module_dir = Path(__file__).resolve().parent.parent.parent
         if cert_file is None:
@@ -216,12 +217,13 @@ class TeleVuer:
         while True:
             display_image = cv2.cvtColor(self.img_array, cv2.COLOR_BGR2RGB)
             # aspect_ratio = self.img_width / self.img_height
+            scaled_height = self.display_scale
             session.upsert(
                 [
                     ImageBackground(
                         display_image[:, :self.img_width],
                         aspect=1.778,
-                        height=1,
+                        height=scaled_height,
                         distanceToCamera=1,
                         # The underlying rendering engine supported a layer binary bitmask for both objects and the camera. 
                         # Below we set the two image planes, left and right, to layers=1 and layers=2. 
@@ -235,7 +237,7 @@ class TeleVuer:
                     ImageBackground(
                         display_image[:, self.img_width:],
                         aspect=1.778,
-                        height=1,
+                        height=scaled_height,
                         distanceToCamera=1,
                         layers=2,
                         format="jpeg",
@@ -274,12 +276,13 @@ class TeleVuer:
         while True:
             display_image = cv2.cvtColor(self.img_array, cv2.COLOR_BGR2RGB)
             # aspect_ratio = self.img_width / self.img_height
+            scaled_height = self.display_scale
             session.upsert(
                 [
                     ImageBackground(
                         display_image,
                         aspect=1.778,
-                        height=1,
+                        height=scaled_height,
                         distanceToCamera=1,
                         format="jpeg",
                         quality=50,
@@ -319,7 +322,7 @@ class TeleVuer:
                 iceServer={},
                 key="webrtc",
                 aspect=1.778,
-                height = 7,
+                height = 7 * self.display_scale,
             ),
             to="bgChildren",
         )
